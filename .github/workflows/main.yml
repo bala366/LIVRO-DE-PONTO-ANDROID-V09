@@ -1,0 +1,76 @@
+name: Livro de Ponto Android V09
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: livro-ponto-v09
+  cancel-in-progress: false
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Abrir projeto V09
+        run: |
+          set -eu
+
+          zip=$(find . -maxdepth 2 -iname '*V09*.zip' -print -quit)
+
+          if [ -n "$zip" ]; then
+            unzip -oq "$zip" -d "$RUNNER_TEMP/ponto"
+            cd "$RUNNER_TEMP/ponto"
+          fi
+
+          test -f app/build.gradle || {
+            echo "Envie o ZIP V09 na raiz"
+            exit 1
+          }
+
+          grep -q 'versionCode 9' app/build.gradle
+
+          echo "PROJETO=$PWD" >> "$GITHUB_ENV"
+
+          node teste.cjs
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Preparar Android
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" "build-tools;34.0.0"
+
+      - name: Gerar e conferir APK
+        run: |
+          set -eu
+
+          cd "$PROJETO"
+
+          gradle --no-daemon --stacktrace :app:assembleDebug
+
+          apk=app/build/outputs/apk/debug/app-debug.apk
+
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$apk"
+
+          unzip -p "$apk" assets/index.html | grep -q 'V09'
+
+          cp "$apk" "$GITHUB_WORKSPACE/LivroPonto-V09.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LivroPonto-Android-V09
+          path: LivroPonto-V09.apk
+          if-no-files-found: error
